@@ -1,6 +1,9 @@
 import asyncio
 from contextlib import suppress
-from fastapi import FastAPI, APIRouter, Query
+import math
+from collections import Counter
+from fastapi import FastAPI, APIRouter, Query, HTTPException
+from fastapi.responses import PlainTextResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -85,6 +88,109 @@ async def get_status_checks(limit: int = Query(20, ge=1, le=100)):
             check['timestamp'] = datetime.fromisoformat(check['timestamp'])
     
     return status_checks
+
+BLOCK_SIZE = 1000
+
+
+class WordsInput(BaseModel):
+    words: List[str] = Field(min_length=12, max_length=12)
+
+
+class BlockInput(WordsInput):
+    block: int = Field(ge=1)
+
+
+def _clean(words: List[str]) -> List[str]:
+    cleaned = [w.strip() for w in words]
+    if any(not w or " " in w for w in cleaned):
+        raise HTTPException(status_code=422, detail="Informe exatamente 12 palavras, uma por posição.")
+    return cleaned
+
+
+def _total(words: List[str]) -> int:
+    total = math.factorial(len(words))
+    for c in Counter(words).values():
+        total //= math.factorial(c)
+    return total
+
+
+def _unrank(words: List[str], k: int) -> List[int]:
+    order = list(dict.fromkeys(words))
+    counts = [words.count(w) for w in order]
+    n = len(words)
+    result = []
+    for pos in range(n):
+        remaining = n - pos - 1
+        for i, c in enumerate(counts):
+            if c == 0:
+                continue
+            counts[i] -= 1
+            ways = math.factorial(remaining)
+            for cc in counts:
+                ways //= math.factorial(cc)
+            if k < ways:
+                result.append(i)
+                break
+            k -= ways
+            counts[i] += 1
+    return result
+
+
+def _next_perm(a: List[int]) -> bool:
+    i = len(a) - 2
+    while i >= 0 and a[i] >= a[i + 1]:
+        i -= 1
+    if i < 0:
+        return False
+    j = len(a) - 1
+    while a[j] <= a[i]:
+        j -= 1
+    a[i], a[j] = a[j], a[i]
+    a[i + 1:] = reversed(a[i + 1:])
+    return True
+
+
+def _build_block(words: List[str], block: int) -> dict:
+    total = _total(words)
+    total_blocks = -(-total // BLOCK_SIZE)
+    if block > total_blocks:
+        raise HTTPException(status_code=404, detail=f"O bloco máximo é {total_blocks}.")
+    start = (block - 1) * BLOCK_SIZE
+    order = list(dict.fromkeys(words))
+    perm = _unrank(words, start)
+    phrases = []
+    for _ in range(min(BLOCK_SIZE, total - start)):
+        phrases.append(" ".join(order[i] for i in perm))
+        if not _next_perm(perm):
+            break
+    return {"block": block, "total_blocks": total_blocks, "start_index": start + 1, "phrases": phrases}
+
+
+@api_router.post("/combos/info")
+async def combos_info(body: WordsInput):
+    words = _clean(body.words)
+    total = _total(words)
+    return {
+        "total": str(total),
+        "total_blocks": str(-(-total // BLOCK_SIZE)),
+        "block_size": BLOCK_SIZE,
+        "repeated_words": [w for w, c in Counter(words).items() if c > 1],
+    }
+
+
+@api_router.post("/combos/block")
+async def combos_block(body: BlockInput):
+    return _build_block(_clean(body.words), body.block)
+
+
+@api_router.post("/combos/download")
+async def combos_download(body: BlockInput):
+    data = _build_block(_clean(body.words), body.block)
+    return PlainTextResponse(
+        "\n".join(data["phrases"]) + "\n",
+        headers={"Content-Disposition": f'attachment; filename="bloco_{body.block}.txt"'},
+    )
+
 
 # Include the router in the main app
 app.include_router(api_router)

@@ -1,34 +1,14 @@
-.App-logo {
-    height: 40vmin;
-    pointer-events: none;
-}
+@import url("https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400&family=DM+Mono:wght@400;500&display=swap");
 
-@media (prefers-reduced-motion: no-preference) {
-    .App-logo {
-        animation: App-logo-spin infinite 20s linear;
-    }
+.paper {
+  background: #f4efe6;
+  color: #1c1a17;
+  font-family: "DM Mono", monospace;
 }
-
-.App-header {
-    background-color: #0f0f10;
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    font-size: calc(10px + 2vmin);
-    color: white;
-}
-
-.App-link {
-    color: #61dafb;
-}
-
-@keyframes App-logo-spin {
-    from {
-        transform: rotate(0deg);
-    }
-    to {
-        transform: rotate(360deg);
-    }
-}
+.serif { font-family: "Fraunces", serif; }
+.mono { font-family: "DM Mono", monospace; }
+.btn { transition: transform 0.15s, background-color 0.15s; }
+.btn:hover { transform: translateY(-2px); }
+.icon-btn { padding: 4px; border: 1px solid #1c1a17; transition: background-color 0.15s; }
+.icon-btn:hover:not(:disabled) { background: #1c1a17; color: #f4efe6; }
+.icon-btn:disabled { opacity: 0.3; }
