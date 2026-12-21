@@ -18,14 +18,15 @@ export default function App() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [size, setSize] = useState(1000);
+  const [shuffle, setShuffle] = useState(true);
 
   const count = text.trim() ? text.trim().split(/\s+/).length : 0;
 
-  const loadBlock = async (w, b, sz = size) => {
+  const loadBlock = async (w, b, sz = size, sh = shuffle) => {
     setLoading(true);
     setError("");
     try {
-      const r = await axios.post(`${API}/combos/block`, { words: w, block: b, block_size: sz });
+      const r = await axios.post(`${API}/combos/block`, { words: w, block: b, block_size: sz, shuffle: sh });
       setData(r.data);
       setBlock(b);
     } catch (e) {
@@ -46,6 +47,11 @@ export default function App() {
     }
   };
 
+  const changeMode = async (sh) => {
+    setShuffle(sh);
+    if (words) await loadBlock(words, 1, size, sh);
+  };
+
   const generate = async () => {
     const w = text.trim().split(/\s+/);
     if (w.length !== 12) {
@@ -64,7 +70,7 @@ export default function App() {
   };
 
   const download = async () => {
-    const r = await axios.post(`${API}/combos/download`, { words, block, block_size: size }, { responseType: "blob" });
+    const r = await axios.post(`${API}/combos/download`, { words, block, block_size: size, shuffle }, { responseType: "blob" });
     const url = URL.createObjectURL(r.data);
     const a = document.createElement("a");
     a.href = url;
@@ -83,7 +89,7 @@ export default function App() {
           Doze palavras, <em>centenas de milhões</em> de ordens.
         </h1>
         <p className="mt-5 max-w-xl text-[#5b5348]">
-          Digite 12 palavras. O sistema monta todas as frases possíveis em blocos do tamanho que você escolher, em sequência, sem repetir nenhuma.
+          Digite 12 palavras. O sistema monta todas as frases possíveis em arquivos do tamanho que você escolher, bem misturadas do início ao fim, sem repetir nenhuma.
         </p>
 
         <div className="mt-10 grid gap-8 lg:grid-cols-[1fr_1.4fr]">
@@ -111,6 +117,21 @@ export default function App() {
                     className={`mono text-sm px-4 py-2 ${size === sz ? "bg-[#1c1a17] text-[#f4efe6]" : ""}`}
                   >
                     {label(sz)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="mt-5" data-testid="mode-selector">
+              <p className="mono text-xs text-[#5b5348] mb-2">Ordem das frases</p>
+              <div className="inline-flex border border-[#1c1a17]">
+                {[[true, "Embaralhado"], [false, "Sequencial"]].map(([val, name]) => (
+                  <button
+                    key={name}
+                    data-testid={`mode-option-${val ? "shuffle" : "sequential"}`}
+                    onClick={() => changeMode(val)}
+                    className={`mono text-sm px-4 py-2 ${shuffle === val ? "bg-[#1c1a17] text-[#f4efe6]" : ""}`}
+                  >
+                    {name}
                   </button>
                 ))}
               </div>

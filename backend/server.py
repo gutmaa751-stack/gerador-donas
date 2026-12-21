@@ -1,6 +1,7 @@
 import asyncio
 from contextlib import suppress
 import math
+import hashlib
 from collections import Counter
 from fastapi import FastAPI, APIRouter, Query, HTTPException
 from fastapi.responses import PlainTextResponse
@@ -91,6 +92,7 @@ async def get_status_checks(limit: int = Query(20, ge=1, le=100)):
 
 class WordsInput(BaseModel):
     words: List[str] = Field(min_length=12, max_length=12)
+    shuffle: bool = True
     block_size: Literal[1000, 5000, 10000, 20000, 30000, 50000, 100000] = 1000
 
 
@@ -116,22 +118,54 @@ def _unrank(words: List[str], k: int) -> List[int]:
     order = list(dict.fromkeys(words))
     counts = [words.count(w) for w in order]
     n = len(words)
+    ways_total = _total(words)
     result = []
     for pos in range(n):
-        remaining = n - pos - 1
+        left = n - pos
         for i, c in enumerate(counts):
             if c == 0:
                 continue
-            counts[i] -= 1
-            ways = math.factorial(remaining)
-            for cc in counts:
-                ways //= math.factorial(cc)
-            if k < ways:
+            w = ways_total * c // left
+            if k < w:
                 result.append(i)
+                counts[i] -= 1
+                ways_total = w
                 break
-            k -= ways
-            counts[i] += 1
+            k -= w
     return result
+
+
+_M64 = (1 << 64) - 1
+
+
+def _mix(x: int, key: int) -> int:
+    x = ((x ^ key) * 0x9E3779B97F4A7C15) & _M64
+    x ^= x >> 29
+    x = (x * 0xBF58476D1CE4E5B9) & _M64
+    x ^= x >> 32
+    return x
+
+
+def _make_shuffler(words: List[str], total: int):
+    if total <= 1:
+        return lambda i: i
+    digest = hashlib.blake2b("\x1f".join(words).encode("utf-8"), digest_size=48).digest()
+    keys = [int.from_bytes(digest[j * 8:(j + 1) * 8], "big") for j in range(6)]
+    bits = max(2, (total - 1).bit_length())
+    bits += bits % 2
+    half = bits // 2
+    mask = (1 << half) - 1
+
+    def permute(i: int) -> int:
+        while True:
+            left, right = i >> half, i & mask
+            for key in keys:
+                left, right = right, left ^ (_mix(right, key) & mask)
+            i = (left << half) | right
+            if i < total:
+                return i
+
+    return permute
 
 
 def _next_perm(a: List[int]) -> bool:
@@ -148,19 +182,25 @@ def _next_perm(a: List[int]) -> bool:
     return True
 
 
-def _build_block(words: List[str], block: int, size: int) -> dict:
+def _build_block(words: List[str], block: int, size: int, shuffle: bool = True) -> dict:
     total = _total(words)
     total_blocks = -(-total // size)
     if block > total_blocks:
         raise HTTPException(status_code=404, detail=f"O bloco máximo é {total_blocks}.")
     start = (block - 1) * size
     order = list(dict.fromkeys(words))
-    perm = _unrank(words, start)
+    count = min(size, total - start)
     phrases = []
-    for _ in range(min(size, total - start)):
-        phrases.append(" ".join(order[i] for i in perm))
-        if not _next_perm(perm):
-            break
+    if shuffle:
+        permute = _make_shuffler(words, total)
+        for j in range(count):
+            phrases.append(" ".join(order[i] for i in _unrank(words, permute(start + j))))
+    else:
+        perm = _unrank(words, start)
+        for _ in range(count):
+            phrases.append(" ".join(order[i] for i in perm))
+            if not _next_perm(perm):
+                break
     return {"block": block, "total_blocks": total_blocks, "block_size": size, "start_index": start + 1, "phrases": phrases}
 
 
@@ -178,12 +218,12 @@ async def combos_info(body: WordsInput):
 
 @api_router.post("/combos/block")
 async def combos_block(body: BlockInput):
-    return _build_block(_clean(body.words), body.block, body.block_size)
+    return _build_block(_clean(body.words), body.block, body.block_size, body.shuffle)
 
 
 @api_router.post("/combos/download")
 async def combos_download(body: BlockInput):
-    data = _build_block(_clean(body.words), body.block, body.block_size)
+    data = _build_block(_clean(body.words), body.block, body.block_size, body.shuffle)
     return PlainTextResponse(
         "\n".join(data["phrases"]) + "\n",
         headers={"Content-Disposition": f'attachment; filename="bloco_{body.block_size}_{body.block}.txt"'},
