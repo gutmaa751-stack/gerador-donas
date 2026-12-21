@@ -89,12 +89,9 @@ async def get_status_checks(limit: int = Query(20, ge=1, le=100)):
     
     return status_checks
 
-ALLOWED_SIZES = (1000, 5000, 10000)
-
-
 class WordsInput(BaseModel):
     words: List[str] = Field(min_length=12, max_length=12)
-    block_size: Literal[1000, 5000, 10000] = 1000
+    block_size: Literal[1000, 5000, 10000, 20000, 30000, 50000, 100000] = 1000
 
 
 class BlockInput(WordsInput):

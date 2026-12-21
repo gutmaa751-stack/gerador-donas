@@ -4,7 +4,9 @@ import axios from "axios";
 import { Download, ChevronLeft, ChevronRight, Shuffle } from "lucide-react";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
-const SIZES = [1000, 5000, 10000];
+const SIZES = [1000, 5000, 10000, 20000, 30000, 50000, 100000];
+const PREVIEW_LIMIT = 1000;
+const label = (n) => `${n / 1000}k`;
 const fmt = (n) => BigInt(n).toLocaleString("pt-BR");
 
 export default function App() {
@@ -100,7 +102,7 @@ export default function App() {
             </div>
             <div className="mt-5" data-testid="size-selector">
               <p className="mono text-xs text-[#5b5348] mb-2">Frases por arquivo</p>
-              <div className="inline-flex border border-[#1c1a17]">
+              <div className="inline-flex flex-wrap border border-[#1c1a17]">
                 {SIZES.map((sz) => (
                   <button
                     key={sz}
@@ -108,7 +110,7 @@ export default function App() {
                     onClick={() => changeSize(sz)}
                     className={`mono text-sm px-4 py-2 ${size === sz ? "bg-[#1c1a17] text-[#f4efe6]" : ""}`}
                   >
-                    {fmt(sz)}
+                    {label(sz)}
                   </button>
                 ))}
               </div>
@@ -158,9 +160,10 @@ export default function App() {
                 </div>
                 <p className="mt-2 mono text-xs text-[#5b5348]">
                   Frases {fmt(data.start_index)} a {fmt(data.start_index + data.phrases.length - 1)}
+                  {data.phrases.length > PREVIEW_LIMIT && ` (mostrando as primeiras ${fmt(PREVIEW_LIMIT)}; o arquivo .txt tem todas)`}
                 </p>
                 <ol className="mt-3 max-h-[28rem] overflow-y-auto pr-2 mono text-xs leading-6" data-testid="phrases-list">
-                  {data.phrases.map((p, i) => (
+                  {data.phrases.slice(0, PREVIEW_LIMIT).map((p, i) => (
                     <li key={i} className="flex gap-3 border-b border-[#1c1a1714] py-1">
                       <span className="w-12 shrink-0 text-right text-[#9b9183]">{data.start_index + i}</span>
                       <span>{p}</span>
