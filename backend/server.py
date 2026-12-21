@@ -12,7 +12,7 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict
-from typing import List
+from typing import List, Literal
 import uuid
 from datetime import datetime, timezone
 
@@ -89,11 +89,12 @@ async def get_status_checks(limit: int = Query(20, ge=1, le=100)):
     
     return status_checks
 
-BLOCK_SIZE = 1000
+ALLOWED_SIZES = (1000, 5000, 10000)
 
 
 class WordsInput(BaseModel):
     words: List[str] = Field(min_length=12, max_length=12)
+    block_size: Literal[1000, 5000, 10000] = 1000
 
 
 class BlockInput(WordsInput):
@@ -150,20 +151,20 @@ def _next_perm(a: List[int]) -> bool:
     return True
 
 
-def _build_block(words: List[str], block: int) -> dict:
+def _build_block(words: List[str], block: int, size: int) -> dict:
     total = _total(words)
-    total_blocks = -(-total // BLOCK_SIZE)
+    total_blocks = -(-total // size)
     if block > total_blocks:
         raise HTTPException(status_code=404, detail=f"O bloco máximo é {total_blocks}.")
-    start = (block - 1) * BLOCK_SIZE
+    start = (block - 1) * size
     order = list(dict.fromkeys(words))
     perm = _unrank(words, start)
     phrases = []
-    for _ in range(min(BLOCK_SIZE, total - start)):
+    for _ in range(min(size, total - start)):
         phrases.append(" ".join(order[i] for i in perm))
         if not _next_perm(perm):
             break
-    return {"block": block, "total_blocks": total_blocks, "start_index": start + 1, "phrases": phrases}
+    return {"block": block, "total_blocks": total_blocks, "block_size": size, "start_index": start + 1, "phrases": phrases}
 
 
 @api_router.post("/combos/info")
@@ -172,23 +173,23 @@ async def combos_info(body: WordsInput):
     total = _total(words)
     return {
         "total": str(total),
-        "total_blocks": str(-(-total // BLOCK_SIZE)),
-        "block_size": BLOCK_SIZE,
+        "total_blocks": str(-(-total // body.block_size)),
+        "block_size": body.block_size,
         "repeated_words": [w for w, c in Counter(words).items() if c > 1],
     }
 
 
 @api_router.post("/combos/block")
 async def combos_block(body: BlockInput):
-    return _build_block(_clean(body.words), body.block)
+    return _build_block(_clean(body.words), body.block, body.block_size)
 
 
 @api_router.post("/combos/download")
 async def combos_download(body: BlockInput):
-    data = _build_block(_clean(body.words), body.block)
+    data = _build_block(_clean(body.words), body.block, body.block_size)
     return PlainTextResponse(
         "\n".join(data["phrases"]) + "\n",
-        headers={"Content-Disposition": f'attachment; filename="bloco_{body.block}.txt"'},
+        headers={"Content-Disposition": f'attachment; filename="bloco_{body.block_size}_{body.block}.txt"'},
     )
 
 

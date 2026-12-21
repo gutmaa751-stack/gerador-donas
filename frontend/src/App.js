@@ -4,6 +4,7 @@ import axios from "axios";
 import { Download, ChevronLeft, ChevronRight, Shuffle } from "lucide-react";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+const SIZES = [1000, 5000, 10000];
 const fmt = (n) => BigInt(n).toLocaleString("pt-BR");
 
 export default function App() {
@@ -14,20 +15,33 @@ export default function App() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [size, setSize] = useState(1000);
 
   const count = text.trim() ? text.trim().split(/\s+/).length : 0;
 
-  const loadBlock = async (w, b) => {
+  const loadBlock = async (w, b, sz = size) => {
     setLoading(true);
     setError("");
     try {
-      const r = await axios.post(`${API}/combos/block`, { words: w, block: b });
+      const r = await axios.post(`${API}/combos/block`, { words: w, block: b, block_size: sz });
       setData(r.data);
       setBlock(b);
     } catch (e) {
       setError(e.response?.data?.detail?.toString() || "Erro ao gerar bloco.");
     }
     setLoading(false);
+  };
+
+  const changeSize = async (sz) => {
+    setSize(sz);
+    if (!words) return;
+    try {
+      const r = await axios.post(`${API}/combos/info`, { words, block_size: sz });
+      setInfo(r.data);
+      await loadBlock(words, 1, sz);
+    } catch (e) {
+      setError(e.response?.data?.detail?.toString() || "Erro ao calcular.");
+    }
   };
 
   const generate = async () => {
@@ -38,7 +52,7 @@ export default function App() {
     }
     setError("");
     try {
-      const r = await axios.post(`${API}/combos/info`, { words: w });
+      const r = await axios.post(`${API}/combos/info`, { words: w, block_size: size });
       setWords(w);
       setInfo(r.data);
       await loadBlock(w, 1);
@@ -48,11 +62,11 @@ export default function App() {
   };
 
   const download = async () => {
-    const r = await axios.post(`${API}/combos/download`, { words, block }, { responseType: "blob" });
+    const r = await axios.post(`${API}/combos/download`, { words, block, block_size: size }, { responseType: "blob" });
     const url = URL.createObjectURL(r.data);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `bloco_${block}.txt`;
+    a.download = `bloco_${size}_${block}.txt`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -67,7 +81,7 @@ export default function App() {
           Doze palavras, <em>centenas de milhões</em> de ordens.
         </h1>
         <p className="mt-5 max-w-xl text-[#5b5348]">
-          Digite 12 palavras. O sistema monta todas as frases possíveis em blocos de 1.000, em sequência, sem repetir nenhuma.
+          Digite 12 palavras. O sistema monta todas as frases possíveis em blocos do tamanho que você escolher, em sequência, sem repetir nenhuma.
         </p>
 
         <div className="mt-10 grid gap-8 lg:grid-cols-[1fr_1.4fr]">
@@ -84,17 +98,32 @@ export default function App() {
               <span data-testid="word-counter" className={count === 12 ? "text-[#2f6b3f]" : ""}>{count} / 12 palavras</span>
               {error && <span data-testid="error-message" className="text-[#b4442b]">{error}</span>}
             </div>
+            <div className="mt-5" data-testid="size-selector">
+              <p className="mono text-xs text-[#5b5348] mb-2">Frases por arquivo</p>
+              <div className="inline-flex border border-[#1c1a17]">
+                {SIZES.map((sz) => (
+                  <button
+                    key={sz}
+                    data-testid={`size-option-${sz}`}
+                    onClick={() => changeSize(sz)}
+                    className={`mono text-sm px-4 py-2 ${size === sz ? "bg-[#1c1a17] text-[#f4efe6]" : ""}`}
+                  >
+                    {fmt(sz)}
+                  </button>
+                ))}
+              </div>
+            </div>
             <button
               data-testid="generate-button"
               onClick={generate}
-              className="btn mt-5 inline-flex items-center gap-2 bg-[#1c1a17] px-6 py-3 text-[#f4efe6]"
+              className="btn mt-6 inline-flex items-center gap-2 bg-[#1c1a17] px-6 py-3 text-[#f4efe6]"
             >
               <Shuffle size={16} /> Gerar combinações
             </button>
             {info && (
               <dl className="mt-8 space-y-3 border-t border-[#1c1a17] pt-5 text-sm" data-testid="info-panel">
                 <div className="flex justify-between"><dt>Total de frases</dt><dd className="mono" data-testid="total-combos">{fmt(info.total)}</dd></div>
-                <div className="flex justify-between"><dt>Total de blocos de 1.000</dt><dd className="mono" data-testid="total-blocks">{fmt(info.total_blocks)}</dd></div>
+                <div className="flex justify-between"><dt>Total de arquivos de {fmt(size)}</dt><dd className="mono" data-testid="total-blocks">{fmt(info.total_blocks)}</dd></div>
                 {info.repeated_words.length > 0 && (
                   <p className="text-xs text-[#5b5348]" data-testid="repeated-note">
                     Palavra repetida: {info.repeated_words.join(", ")}. Frases idênticas são contadas só uma vez.
