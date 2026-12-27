@@ -10,15 +10,19 @@ const zipMax = (j) => Math.max(1, Math.min(500, Math.floor(1000000 / j.part_size
 const PAGE = 50;
 const errText = (e) => e.response?.data?.detail?.toString() || "Erro ao filtrar.";
 
-export default function Bip39Filter({ words, shuffle }) {
-  const [source, setSource] = useState("generated");
-  const [partSize, setPartSize] = useState(1000);
-  const [parts, setParts] = useState(1);
-  const [all, setAll] = useState(true);
+const STORE = "permutador_filter";
+const load = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } };
+
+export default function Bip39Filter({ words, shuffle, resetKey }) {
+  const saved = useRef(load()).current;
+  const [source, setSource] = useState(saved.source ?? "generated");
+  const [partSize, setPartSize] = useState(saved.partSize ?? 1000);
+  const [parts, setParts] = useState(saved.parts ?? 1);
+  const [all, setAll] = useState(saved.all ?? true);
   const [page, setPage] = useState(0);
   const [zipIdx, setZipIdx] = useState(0);
-  const [start, setStart] = useState(1);
-  const [pasted, setPasted] = useState("");
+  const [start, setStart] = useState(saved.start ?? 1);
+  const [pasted, setPasted] = useState(saved.pasted ?? "");
   const [file, setFile] = useState(null);
   const [job, setJob] = useState(null);
   const [error, setError] = useState("");
@@ -26,7 +30,35 @@ export default function Bip39Filter({ words, shuffle }) {
 
   const stop = () => clearInterval(timer.current);
   useEffect(() => stop, []);
-  useEffect(() => { setStart(1); setJob(null); }, [words, shuffle]);
+  const prevKey = useRef(null);
+  useEffect(() => {
+    const key = words ? `${words.join(" ")}|${shuffle}` : null;
+    if (prevKey.current !== null && key !== null && prevKey.current !== key) { setStart(1); setJob(null); }
+    prevKey.current = key;
+  }, [words, shuffle]);
+
+  useEffect(() => {
+    localStorage.setItem(STORE, JSON.stringify({ source, partSize, parts, all, start, pasted, jobId: job?.id || null }));
+  }, [source, partSize, parts, all, start, pasted, job?.id]);
+
+  useEffect(() => {
+    if (!saved.jobId) return;
+    axios.get(`${API}/bip39/jobs/${saved.jobId}`).then((r) => {
+      setJob(r.data);
+      if (r.data.status === "running") poll(r.data.id);
+    }).catch(() => {});
+  }, []); // eslint-disable-line
+
+  const lastReset = useRef(resetKey);
+  useEffect(() => {
+    if (lastReset.current === resetKey) return;
+    lastReset.current = resetKey;
+    stop();
+    if (job?.status === "running") axios.post(`${API}/bip39/jobs/${job.id}/cancel`).catch(() => {});
+    localStorage.removeItem(STORE);
+    setSource("generated"); setPartSize(1000); setParts(1); setAll(true); setStart(1); setPasted(""); setFile(null);
+    setJob(null); setError(""); setPage(0); setZipIdx(0);
+  }, [resetKey]); // eslint-disable-line
 
   const poll = (id) => {
     stop();

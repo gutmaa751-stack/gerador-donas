@@ -1,20 +1,23 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import "@/App.css";
 import axios from "axios";
-import { Shuffle } from "lucide-react";
+import { Shuffle, Eraser } from "lucide-react";
 import Bip39Filter from "@/components/Bip39Filter";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const PREVIEW_LIMIT = 200;
+const STORE = "permutador_app";
 const fmt = (n) => BigInt(n).toLocaleString("pt-BR");
 
 export default function App() {
-  const [text, setText] = useState("");
+  const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } })();
+  const [text, setText] = useState(saved.text || "");
   const [words, setWords] = useState(null);
   const [info, setInfo] = useState(null);
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
-  const [shuffle, setShuffle] = useState(true);
+  const [shuffle, setShuffle] = useState(saved.shuffle ?? true);
+  const [resetKey, setResetKey] = useState(0);
 
   const count = text.trim() ? text.trim().split(/\s+/).length : 0;
 
@@ -28,7 +31,16 @@ export default function App() {
     if (words) await load(words, sh);
   };
 
-  const generate = async () => {
+  useEffect(() => { localStorage.setItem(STORE, JSON.stringify({ text, shuffle })); }, [text, shuffle]);
+  useEffect(() => { if (saved.text && saved.text.trim().split(/\s+/).length === 12) generate(saved.shuffle ?? true); }, []); // eslint-disable-line
+
+  const clearAll = () => {
+    localStorage.removeItem(STORE);
+    setText(""); setWords(null); setInfo(null); setData(null); setError(""); setShuffle(true);
+    setResetKey((k) => k + 1);
+  };
+
+  const generate = async (sh = shuffle) => {
     const w = text.trim().split(/\s+/);
     if (w.length !== 12) {
       setError("Informe exatamente 12 palavras.");
@@ -39,7 +51,7 @@ export default function App() {
       const r = await axios.post(`${API}/combos/info`, { words: w });
       setWords(w);
       setInfo(r.data);
-      await load(w, shuffle);
+      await load(w, sh);
     } catch (e) {
       setError(e.response?.data?.detail?.toString() || "Erro ao calcular.");
     }
@@ -85,13 +97,18 @@ export default function App() {
                 ))}
               </div>
             </div>
+            <div className="flex flex-wrap gap-2">
             <button
               data-testid="generate-button"
-              onClick={generate}
+              onClick={() => generate()}
               className="btn mt-6 inline-flex items-center gap-2 bg-[#1c1a17] px-6 py-3 text-[#f4efe6]"
             >
               <Shuffle size={16} /> Gerar combinações
             </button>
+            <button data-testid="clear-button" onClick={clearAll} className="btn mt-6 inline-flex items-center gap-2 border border-[#1c1a17] px-6 py-3">
+              <Eraser size={16} /> Limpar tudo
+            </button>
+            </div>
             {info && (
               <dl className="mt-8 space-y-3 border-t border-[#1c1a17] pt-5 text-sm" data-testid="info-panel">
                 <div className="flex justify-between"><dt>Total de frases (arquivo único, só interno)</dt><dd className="mono" data-testid="total-combos">{fmt(info.total)}</dd></div>
@@ -127,7 +144,7 @@ export default function App() {
             )}
           </section>
         </div>
-        <Bip39Filter words={words} shuffle={shuffle} />
+        <Bip39Filter words={words} shuffle={shuffle} resetKey={resetKey} />
       </div>
     </div>
   );
