@@ -37,7 +37,7 @@ export default function Bip39Filter({ words, shuffle }) {
         setJob(r.data);
         if (r.data.status !== "running") {
           stop();
-          if (r.data.status === "done" && r.data.kind === "generated") setStart(r.data.next_index);
+          if (r.data.status === "done" && r.data.kind === "generated") setStart(r.data.exhausted ? 1 : r.data.next_index);
           if (r.data.status === "done") { setZFrom(1); setZTo(Math.min(r.data.parts, zipMax(r.data))); }
           if (r.data.status === "error") setError(r.data.error);
         }

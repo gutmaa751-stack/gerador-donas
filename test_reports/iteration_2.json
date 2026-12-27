@@ -1,0 +1,38 @@
+{
+  "summary": "Tested the fix for 'filter ALL permutations' end to end. UI: 12 words 'primary fame ... remember', generate, 5k, mode 'Todos'. The full run finished in 335s. The summary says '29.946.141 frases válidas de 479.001.600 analisadas · fim das combinações', and the pager shows 5.990 files at 50 per page. next/prev and the last page (5951-5990, with download-part-5990) work. The zip picker defaults to 1-200 (the 1M-line cap for 5k files). API (8/8 pytest pass): part 1 and part 2995 each have 5000 lines, all valid against a checksum check written separately with hashlib and bip39_english.txt, and every line is a permutation of the 12 input words. The first 20 parts have 100,000 unique lines. The last part has the remainder (found - 5989*5000). The total line count on disk is 29,946,141. Zip 1-3 contains 3 files that match the parts. last=501 and last=201 both return 422 (the cap for 5k files is 200, not 500). After a hot reload (touch server.py) the backend did not hang, the finished job was still returned from its JSON in /tmp/bip39_jobs, and parts still downloaded. Regressions pass: Quantidade 2x1k gives 2 files, a zip and next-hint in a few seconds; paste mode gives 1 valid of 2; Portuguese words show filter-error; start > total shows 'A posição máxima é 479001600.'. Cancel during a full run shows filter-cancelled, the job status becomes 'cancelled', all bip39_scan_bin processes are killed, and the button is enabled again.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/bip39/filter-generated (all_parts)", "issue": "Starting a new 'Todos' run deletes every other all-mode job that is in memory, including a finished 30M-phrase job (I confirmed the old job returns 404 afterwards). Another tab or user who is still downloading parts or zips of the old job loses them. This is acceptable if intended, but there is no warning in the UI."},
+      {"endpoint": "_run_all cancel", "issue": "When a run is cancelled, the killed chunk processes are still counted as finished: chunks_done=16 and found/scanned include partial output (scanned=119,750,400 at cancel). The chunks/ directory (about 118MB here) is left on disk until the next all-mode run. Cancelled status is never saved to JSON, so after a reload the job returns 404."},
+      {"endpoint": "job cleanup", "issue": "_cleanup (TTL) and the old all-job removal only look at the in-memory JOBS dict. After a backend reload or restart, jobs that are only on disk (about 2.2GB per full run) are never removed. /tmp currently has 194GB free, so this is low risk."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Bip39Filter after a 'Todos' run finishes", "issue": "setStart(next_index) sets start-input to 479001601 and the button changes to 'Continuar filtrando'. Clicking it, or switching to Quantidade and clicking, always fails with 'A posição máxima é 479001600.'. When job.exhausted / mode=all, reset start to 1 (or don't update it) and keep the 'Filtrar BIP-39' label.", "selector": "[data-testid='start-input'], [data-testid='filter-button']", "priority": "MEDIUM"},
+      {"component": "progress-text during a 'Todos' run", "issue": "Progress only advances when a whole chunk finishes (64 chunks, 16 running at once), so it jumps in steps of about 25%. It showed '0% · 0 válidas · 0 de 479.001.600' for roughly the first 80s, which looks frozen. Have the C scanner report progress (e.g. stderr or a counter file), or use more, smaller chunks.", "selector": "[data-testid='progress-text']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_bip39_all_mode.py", "/app/backend/tests/test_bip39_filter.py", "/app/test_reports/pytest/pytest_all_mode.xml"],
+  "action_items": [
+    "After a finished all-mode (exhausted) job, don't set start-input to total+1; reset it to 1 and keep the button label 'Filtrar BIP-39'",
+    "Make full-run progress smoother (the C scanner reports progress, or use more chunks)",
+    "On cancel: don't count killed chunks as done, remove the chunks dir, and save the cancelled status",
+    "Optional: warn before a new 'Todos' run deletes the previous finished job; clean up orphaned job dirs on startup"
+  ],
+  "critical_code_review_comments": [
+    "bip39.py _run_all: job['found'] += n runs for chunks whose process was killed, so the cancelled stats are inflated",
+    "bip39.py filter_generated: the old-job purge uses only the in-memory JOBS; disk-only jobs from before a reload are orphaned",
+    "Bip39Filter.jsx poll(): setStart(r.data.next_index) has no exhausted check, which causes the 'Continuar filtrando' dead end",
+    "The zip cap is min(500, 1M/part_size), so for 5k files it is 200; the UI label correctly shows 'até 200 arquivos'"
+  ],
+  "updated_files": ["/app/backend/tests/test_bip39_all_mode.py"],
+  "success_rate": {"backend": "100% (8/8 new tests)", "frontend": "100% of the requested flows; 1 medium UX bug after a full run finishes"},
+  "seed_data_creation": "None. The test jobs I created in /tmp/bip39_jobs (the full run e669242e6475, which was removed automatically, plus the cancelled job and the small jobs) were deleted afterwards.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Full-run tests need a finished all-mode job id: FULL_JOB_ID=<id> REACT_APP_BACKEND_URL=... pytest tests/test_bip39_all_mode.py -n 0 (from /app/backend). Without the id, the full-job tests are skipped. A full run takes about 335s and about 2.2GB in /tmp/bip39_jobs/<id>/parts. Starting any new 'Todos' run deletes the previous all-mode job. A hot reload no longer hangs the backend (the shutdown hook works)."
+}

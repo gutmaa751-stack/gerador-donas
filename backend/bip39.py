@@ -264,6 +264,8 @@ async def _run_all(job: dict, words: List[str], shuffle: bool, start: int):
                     n = await loop.run_in_executor(None, _count_lines, path)
                 else:
                     n = await loop.run_in_executor(_pool_get(), py_scan_to_file, words, shuffle, a, c, str(path))
+                if job["cancel"]:
+                    return
                 job["found"] += n
                 job["scanned"] += c
                 job["chunks_done"] += 1
@@ -271,6 +273,7 @@ async def _run_all(job: dict, words: List[str], shuffle: bool, start: int):
         await asyncio.gather(*(one(i, a, c) for i, (a, c) in enumerate(ranges)))
         if job["cancel"]:
             job["status"] = "cancelled"
+            shutil.rmtree(jdir, ignore_errors=True)
             return
         job["merging"] = True
         cmd = f"cat {cdir}/c*.txt | split -l {job['part_size']} -d -a 5 --additional-suffix=.txt - {pdir}/p_"
