@@ -1,55 +1,31 @@
 import { useState } from "react";
 import "@/App.css";
 import axios from "axios";
-import { Download, ChevronLeft, ChevronRight, Shuffle } from "lucide-react";
+import { Shuffle } from "lucide-react";
+import Bip39Filter from "@/components/Bip39Filter";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
-const SIZES = [1000, 5000, 10000, 20000, 30000, 50000, 100000];
-const PREVIEW_LIMIT = 1000;
-const label = (n) => `${n / 1000}k`;
+const PREVIEW_LIMIT = 200;
 const fmt = (n) => BigInt(n).toLocaleString("pt-BR");
 
 export default function App() {
   const [text, setText] = useState("");
   const [words, setWords] = useState(null);
   const [info, setInfo] = useState(null);
-  const [block, setBlock] = useState(1);
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [size, setSize] = useState(1000);
   const [shuffle, setShuffle] = useState(true);
 
   const count = text.trim() ? text.trim().split(/\s+/).length : 0;
 
-  const loadBlock = async (w, b, sz = size, sh = shuffle) => {
-    setLoading(true);
-    setError("");
-    try {
-      const r = await axios.post(`${API}/combos/block`, { words: w, block: b, block_size: sz, shuffle: sh });
-      setData(r.data);
-      setBlock(b);
-    } catch (e) {
-      setError(e.response?.data?.detail?.toString() || "Erro ao gerar bloco.");
-    }
-    setLoading(false);
-  };
-
-  const changeSize = async (sz) => {
-    setSize(sz);
-    if (!words) return;
-    try {
-      const r = await axios.post(`${API}/combos/info`, { words, block_size: sz });
-      setInfo(r.data);
-      await loadBlock(words, 1, sz);
-    } catch (e) {
-      setError(e.response?.data?.detail?.toString() || "Erro ao calcular.");
-    }
+  const load = async (w, sh) => {
+    const r = await axios.post(`${API}/combos/block`, { words: w, block: 1, block_size: 1000, shuffle: sh });
+    setData(r.data);
   };
 
   const changeMode = async (sh) => {
     setShuffle(sh);
-    if (words) await loadBlock(words, 1, size, sh);
+    if (words) await load(words, sh);
   };
 
   const generate = async () => {
@@ -60,26 +36,14 @@ export default function App() {
     }
     setError("");
     try {
-      const r = await axios.post(`${API}/combos/info`, { words: w, block_size: size });
+      const r = await axios.post(`${API}/combos/info`, { words: w });
       setWords(w);
       setInfo(r.data);
-      await loadBlock(w, 1);
+      await load(w, shuffle);
     } catch (e) {
       setError(e.response?.data?.detail?.toString() || "Erro ao calcular.");
     }
   };
-
-  const download = async () => {
-    const r = await axios.post(`${API}/combos/download`, { words, block, block_size: size, shuffle }, { responseType: "blob" });
-    const url = URL.createObjectURL(r.data);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `bloco_${size}_${block}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const totalBlocks = info ? Number(info.total_blocks) : 1;
 
   return (
     <div className="min-h-screen paper">
@@ -89,7 +53,7 @@ export default function App() {
           Doze palavras, <em>centenas de milhões</em> de ordens.
         </h1>
         <p className="mt-5 max-w-xl text-[#5b5348]">
-          Digite 12 palavras. O sistema monta todas as frases possíveis em arquivos do tamanho que você escolher, bem misturadas do início ao fim, sem repetir nenhuma.
+          Digite 12 palavras. O sistema monta internamente todas as frases possíveis, bem misturadas, sem repetir nenhuma. Embaixo você filtra só as que têm checksum BIP-39 válido e baixa em arquivos de 1k a 100k.
         </p>
 
         <div className="mt-10 grid gap-8 lg:grid-cols-[1fr_1.4fr]">
@@ -105,21 +69,6 @@ export default function App() {
             <div className="mt-2 flex items-center justify-between mono text-xs text-[#5b5348]">
               <span data-testid="word-counter" className={count === 12 ? "text-[#2f6b3f]" : ""}>{count} / 12 palavras</span>
               {error && <span data-testid="error-message" className="text-[#b4442b]">{error}</span>}
-            </div>
-            <div className="mt-5" data-testid="size-selector">
-              <p className="mono text-xs text-[#5b5348] mb-2">Frases por arquivo</p>
-              <div className="inline-flex flex-wrap border border-[#1c1a17]">
-                {SIZES.map((sz) => (
-                  <button
-                    key={sz}
-                    data-testid={`size-option-${sz}`}
-                    onClick={() => changeSize(sz)}
-                    className={`mono text-sm px-4 py-2 ${size === sz ? "bg-[#1c1a17] text-[#f4efe6]" : ""}`}
-                  >
-                    {label(sz)}
-                  </button>
-                ))}
-              </div>
             </div>
             <div className="mt-5" data-testid="mode-selector">
               <p className="mono text-xs text-[#5b5348] mb-2">Ordem das frases</p>
@@ -145,8 +94,7 @@ export default function App() {
             </button>
             {info && (
               <dl className="mt-8 space-y-3 border-t border-[#1c1a17] pt-5 text-sm" data-testid="info-panel">
-                <div className="flex justify-between"><dt>Total de frases</dt><dd className="mono" data-testid="total-combos">{fmt(info.total)}</dd></div>
-                <div className="flex justify-between"><dt>Total de arquivos de {fmt(size)}</dt><dd className="mono" data-testid="total-blocks">{fmt(info.total_blocks)}</dd></div>
+                <div className="flex justify-between"><dt>Total de frases (arquivo único, só interno)</dt><dd className="mono" data-testid="total-combos">{fmt(info.total)}</dd></div>
                 {info.repeated_words.length > 0 && (
                   <p className="text-xs text-[#5b5348]" data-testid="repeated-note">
                     Palavra repetida: {info.repeated_words.join(", ")}. Frases idênticas são contadas só uma vez.
@@ -159,29 +107,9 @@ export default function App() {
           <section className="min-h-[24rem]">
             {data ? (
               <div data-testid="block-panel">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1c1a17] pb-3">
-                  <div className="flex items-center gap-2">
-                    <button data-testid="prev-block-button" disabled={block <= 1 || loading} onClick={() => loadBlock(words, block - 1)} className="icon-btn"><ChevronLeft size={18} /></button>
-                    <span className="serif text-xl" data-testid="block-label">Bloco {fmt(block)}</span>
-                    <button data-testid="next-block-button" disabled={block >= totalBlocks || loading} onClick={() => loadBlock(words, block + 1)} className="icon-btn"><ChevronRight size={18} /></button>
-                    <input
-                      data-testid="goto-block-input"
-                      type="number"
-                      min={1}
-                      placeholder="ir p/ bloco"
-                      className="ml-2 w-28 border border-[#1c1a17] bg-transparent px-2 py-1 mono text-xs"
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && Number(e.target.value) >= 1) loadBlock(words, Number(e.target.value));
-                      }}
-                    />
-                  </div>
-                  <button data-testid="download-button" onClick={download} className="btn inline-flex items-center gap-2 border border-[#1c1a17] px-4 py-2 text-sm">
-                    <Download size={15} /> Baixar .txt
-                  </button>
-                </div>
+                <p className="border-b border-[#1c1a17] pb-3 serif text-xl" data-testid="block-label">Amostra do arquivo único</p>
                 <p className="mt-2 mono text-xs text-[#5b5348]">
-                  Frases {fmt(data.start_index)} a {fmt(data.start_index + data.phrases.length - 1)}
-                  {data.phrases.length > PREVIEW_LIMIT && ` (mostrando as primeiras ${fmt(PREVIEW_LIMIT)}; o arquivo .txt tem todas)`}
+                  Mostrando as primeiras {fmt(Math.min(PREVIEW_LIMIT, data.phrases.length))} de {fmt(info.total)} frases. Use o filtro abaixo para baixar.
                 </p>
                 <ol className="mt-3 max-h-[28rem] overflow-y-auto pr-2 mono text-xs leading-6" data-testid="phrases-list">
                   {data.phrases.slice(0, PREVIEW_LIMIT).map((p, i) => (
@@ -194,11 +122,12 @@ export default function App() {
               </div>
             ) : (
               <div className="flex h-full min-h-[24rem] items-center justify-center border border-dashed border-[#1c1a17] text-sm text-[#5b5348]" data-testid="empty-state">
-                Os blocos aparecem aqui.
+                A amostra aparece aqui.
               </div>
             )}
           </section>
         </div>
+        <Bip39Filter words={words} shuffle={shuffle} />
       </div>
     </div>
   );
