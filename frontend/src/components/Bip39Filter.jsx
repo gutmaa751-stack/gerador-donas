@@ -102,6 +102,11 @@ export default function Bip39Filter({ words, shuffle }) {
           <div>
             <p className="mono text-xs text-[#5b5348] mb-2">Frases válidas por arquivo</p>
             {seg(SIZES.map((s) => [s, label(s)]), partSize, setPartSize, "part-size")}
+            <div className="mt-3 flex items-center gap-2 mono text-xs text-[#5b5348]">
+              <span>ou digite (1 a 100.000):</span>
+              <input data-testid="part-size-custom" type="number" min={1} max={100000} value={partSize} onChange={(e) => setPartSize(Math.max(1, Math.min(100000, Math.floor(Number(e.target.value)) || 1)))} className="w-32 border border-[#1c1a17] bg-transparent px-2 py-1 mono text-sm text-[#1c1a17]" />
+              <span>frases por arquivo</span>
+            </div>
           </div>
           {source === "generated" ? (
             <div className="flex flex-wrap gap-6">

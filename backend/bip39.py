@@ -122,7 +122,7 @@ def _finish(job: dict, lines: List[str]):
 class GenFilterInput(BaseModel):
     words: List[str] = Field(min_length=12, max_length=12)
     shuffle: bool = True
-    part_size: Literal[1000, 5000, 10000, 20000, 30000, 50000, 100000] = 1000
+    part_size: int = Field(default=1000, ge=1, le=100000)
     parts: int = Field(default=1, ge=1, le=10)
     start_index: int = Field(default=1, ge=1)
     all_parts: bool = False
@@ -314,7 +314,7 @@ async def filter_upload(
     text: str = Form(""),
     file: Optional[UploadFile] = File(None),
 ):
-    if part_size not in (1000, 5000, 10000, 20000, 30000, 50000, 100000):
+    if not 1 <= part_size <= 100000:
         raise HTTPException(status_code=422, detail="Tamanho de arquivo inválido.")
     if file is not None:
         text = (await file.read()).decode("utf-8", errors="ignore")
