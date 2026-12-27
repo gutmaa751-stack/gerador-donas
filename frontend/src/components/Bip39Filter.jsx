@@ -16,8 +16,7 @@ export default function Bip39Filter({ words, shuffle }) {
   const [parts, setParts] = useState(1);
   const [all, setAll] = useState(true);
   const [page, setPage] = useState(0);
-  const [zFrom, setZFrom] = useState(1);
-  const [zTo, setZTo] = useState(100);
+  const [zipIdx, setZipIdx] = useState(0);
   const [start, setStart] = useState(1);
   const [pasted, setPasted] = useState("");
   const [file, setFile] = useState(null);
@@ -38,7 +37,7 @@ export default function Bip39Filter({ words, shuffle }) {
         if (r.data.status !== "running") {
           stop();
           if (r.data.status === "done" && r.data.kind === "generated") setStart(r.data.exhausted ? 1 : r.data.next_index);
-          if (r.data.status === "done") { setZFrom(1); setZTo(Math.min(r.data.parts, zipMax(r.data))); }
+          if (r.data.status === "done") setZipIdx(0);
           if (r.data.status === "error") setError(r.data.error);
         }
       } catch (e) {
@@ -52,6 +51,7 @@ export default function Bip39Filter({ words, shuffle }) {
     setError("");
     setJob(null);
     setPage(0);
+    setZipIdx(0);
     try {
       let r;
       if (source === "generated") {
@@ -177,19 +177,25 @@ export default function Bip39Filter({ words, shuffle }) {
                           <button data-testid="page-next" disabled={(page + 1) * PAGE >= job.parts} onClick={() => setPage(page + 1)} className="border border-[#1c1a17] px-2 py-1 disabled:opacity-40">próxima</button>
                         </div>
                       )}
-                      {job.parts > 1 && (
-                        <div className="mt-5 border-t border-[#1c1a17] pt-4" data-testid="zip-range">
-                          <p className="mono text-xs text-[#5b5348]">Baixar vários de uma vez (.zip, até {fmt(zipMax(job))} arquivos)</p>
-                          <div className="mt-2 flex flex-wrap items-center gap-2 mono text-xs">
-                            do arquivo
-                            <input data-testid="zip-from" type="number" min={1} max={job.parts} value={zFrom} onChange={(e) => setZFrom(Math.max(1, Number(e.target.value) || 1))} className="w-24 border border-[#1c1a17] bg-transparent px-2 py-1" />
-                            até
-                            <input data-testid="zip-to" type="number" min={1} max={job.parts} value={zTo} onChange={(e) => setZTo(Math.min(job.parts, Number(e.target.value) || 1))} className="w-24 border border-[#1c1a17] bg-transparent px-2 py-1" />
-                            <a data-testid="download-zip" href={`${API}/bip39/jobs/${job.id}/zip?first=${zFrom}&last=${zTo}`} className="btn inline-flex items-center gap-2 bg-[#1c1a17] px-4 py-2 text-sm text-[#f4efe6]"><FileArchive size={15} /> Baixar .zip</a>
+                      {job.parts > 1 && (() => {
+                        const zm = zipMax(job);
+                        const zTotal = Math.ceil(job.parts / zm);
+                        const zi = Math.min(zipIdx, zTotal - 1);
+                        const first = zi * zm + 1;
+                        const last = Math.min(job.parts, (zi + 1) * zm);
+                        return (
+                          <div className="mt-5 border-t border-[#1c1a17] pt-4" data-testid="zip-range">
+                            <p className="mono text-xs text-[#5b5348]" data-testid="zip-label">
+                              Zip {fmt(zi + 1)} de {fmt(zTotal)} · arquivos {fmt(first)} a {fmt(last)} ({fmt(last - first + 1)} arquivos)
+                            </p>
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              <button data-testid="zip-prev" disabled={zi === 0} onClick={() => setZipIdx(zi - 1)} className="mono text-xs border border-[#1c1a17] px-3 py-2 disabled:opacity-40">anterior</button>
+                              <a data-testid="download-zip" href={`${API}/bip39/jobs/${job.id}/zip?first=${first}&last=${last}`} className="btn inline-flex items-center gap-2 bg-[#1c1a17] px-4 py-2 text-sm text-[#f4efe6]"><FileArchive size={15} /> Baixar .zip {fmt(zi + 1)}</a>
+                              <button data-testid="zip-next" disabled={zi >= zTotal - 1} onClick={() => setZipIdx(zi + 1)} className="mono text-xs border border-[#1c1a17] px-3 py-2 disabled:opacity-40">próximo</button>
+                            </div>
                           </div>
-                          {zTo - zFrom + 1 > zipMax(job) && <p className="mt-1 mono text-xs text-[#b4442b]" data-testid="zip-warning">Máximo de {fmt(zipMax(job))} arquivos por .zip.</p>}
-                        </div>
-                      )}
+                        );
+                      })()}
                     </>
                   )}
                   {job.kind === "generated" && !job.exhausted && (
