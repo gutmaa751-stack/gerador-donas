@@ -178,6 +178,12 @@ async def start_index_build():
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
+    import bip39
+    if bip39._pool is not None:
+        procs = list((bip39._pool._processes or {}).values())
+        bip39._pool.shutdown(wait=False, cancel_futures=True)
+        for p in procs:
+            p.terminate()
     app.state.index_task.cancel()  # stop a build still running before its client closes
     with suppress(asyncio.CancelledError):
         await app.state.index_task

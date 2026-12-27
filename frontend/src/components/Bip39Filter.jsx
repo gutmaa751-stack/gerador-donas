@@ -89,7 +89,7 @@ export default function Bip39Filter({ words, shuffle }) {
         <div className="space-y-5">
           <div>
             <p className="mono text-xs text-[#5b5348] mb-2">Origem das frases</p>
-            {seg([["generated", "Geradas acima"], ["upload", "Enviar / colar .txt"]], source, setSource, "source")}
+            {seg([["generated", "Geradas acima"], ["upload", "Enviar / colar .txt"]], source, (v) => { setSource(v); setError(""); }, "source")}
           </div>
           <div>
             <p className="mono text-xs text-[#5b5348] mb-2">Frases válidas por arquivo</p>

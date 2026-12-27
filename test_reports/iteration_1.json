@@ -1,0 +1,42 @@
+{
+  "summary": "Tested the BIP-39 filter (backend: 12 pytest tests; UI: 2 Playwright runs) and the existing /api/combos endpoints. All requested scenarios pass. (1) The legal/winner... words, 1k x 2 files: 2 download links and a zip; each file has 1000 lines; all lines pass a checksum check written separately with hashlib against bip39_english.txt; no duplicates; the zip matches the part files. start-input updated 1 -> 32197 -> 48288, the button changes to 'Continuar filtrando', and the second run had 0 overlap with the first. (2) Portuguese words: filter-error lists the words that are not in the BIP-39 list. (3) Pasting 2 valid + 2 invalid phrases gives 2 valid, 1 file and no zip, and the file contains exactly the 2 valid phrases. .txt upload via upload-input also works. (4) The 100k x 1 run took 25.5s (1.76M phrases scanned), with 100000 lines, all valid and unique. Sequential mode, validation 422s and job 404s also pass. One critical problem in the dev environment: the backend hangs on hot reload after the process pool has been used.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "ALL (/api/*) after hot reload", "issue": "After any bip39 job has run (which starts the 16 ProcessPoolExecutor workers), any file change under /app/backend makes uvicorn --reload hang. The old server process logs 'Finished server process [pid]' but never exits because its pool worker processes are still alive, and no new server starts. Every /api request then times out until the workers are killed by hand. Reproduced twice (pids 1518 and 2015); recovered each time by killing the child workers. Fix: add a shutdown hook (FastAPI shutdown event or lifespan) that calls _pool.shutdown(wait=False, cancel_futures=True) and terminates/kills the worker processes. Optionally make the workers daemonic or use a smaller pool.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "/api/bip39/filter-generated (job.scanned)", "issue": "scanned counts every phrase in each batch of WORKERS*CHUNK=160k, even when the target was reached early. The UI says '2.000 frases válidas de 160.000 analisadas' while next_index=32197, so only about 32k phrases were really used. The work past the target is wasted, and the count is misleading. Report scanned as last_idx+1-start, or label it differently."},
+      {"endpoint": "/api/bip39/filter-generated", "issue": "Words are lowercased before the shuffle is built, but /combos/* keep the original case. If the user types capitals, the shuffle order of the filtered phrases does not match the order in the top section. Normalise the case the same way in both places."},
+      {"endpoint": "/api/bip39/filter-upload", "issue": "No size limit on the uploaded file or pasted text; the whole input is read into memory."},
+      {"endpoint": "/api/bip39/jobs/*", "issue": "Jobs are kept only in memory (the JOBS dict). Any restart or reload loses them, and download links then return 404 'Tarefa não encontrada'. This is acceptable for an MVP, but be aware of it."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Bip39Filter", "issue": "An error from 'Geradas acima' mode (e.g. the invalid-words message) stays on screen after switching to 'Enviar / colar .txt' until the next run. Clear the error (and the stale job) when the source changes.", "selector": "[data-testid='filter-error']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Filtro BIP-39", "issues": ["The file input uses the browser's default 'Choose File' button, which looks out of place next to the rest of the styled UI."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_bip39_filter.py", "/app/backend/tests/verify_ui_downloads.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "Shut down and terminate the ProcessPoolExecutor on app shutdown, so hot reload and restarts don't leave the backend hung",
+    "Make job.scanned the real number of phrases used, and stop the over-scan past the target (or at least show the correct count)",
+    "Clear filter-error when the source mode changes",
+    "Lowercase words the same way in /combos/* and /bip39 so the shuffle order matches"
+  ],
+  "critical_code_review_comments": [
+    "bip39.py _pool is never shut down: this is the cause of the reload hang (see the critical issue)",
+    "_run_generated always sends a full batch of 16 x 10k chunks; for small targets (1k) about 5x more work is done than needed",
+    "WORKERS=min(16, cpu_count) on a shared container: 16 Python processes stay resident after the first job"
+  ],
+  "updated_files": ["/app/backend/tests/test_bip39_filter.py", "/app/backend/tests/verify_ui_downloads.py"],
+  "success_rate": {"backend": "100% (12/12 functional tests); critical reload-hang stability issue", "frontend": "100% of the requested flows"},
+  "seed_data_creation": "None. Jobs live only in memory and in /tmp/bip39_jobs and expire after 1h.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run the backend tests with: pytest tests/test_bip39_filter.py -n 0 (from /app/backend). The 100k test takes about 27s. WARNING: creating or editing files in /app/backend (including tests/) triggers uvicorn reload, which hangs if the pool exists. If /api times out, run: for p in $(pgrep -P <uvicorn-reloader-pid> -f spawn_main); do pkill -P $p; done. 'zoo x11 wrong' is a valid BIP-39 phrase (a known test vector), so don't use it as an invalid sample.",
+  "rca of the issue": "Reload hang: bip39.py creates a module-level ProcessPoolExecutor on first use. When the file watcher fires, uvicorn shuts down the server process, but the executor's worker processes are not daemonic and no shutdown hook stops them. The interpreter's exit handling waits on them, so the process never exits and the reloader waits forever. Reproduce: run any filter-generated job, then touch any file in /app/backend; /api/ stops responding. Mitigation: in a shutdown event, call _pool.shutdown(wait=False, cancel_futures=True) and terminate/kill each process in _pool._processes."
+}
